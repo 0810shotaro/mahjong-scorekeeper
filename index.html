@@ -35,6 +35,7 @@
 .keypad-readout{background:#0d1827;border:1px solid #344962;border-radius:12px;padding:10px 12px;text-align:center}
 .keypad-readout strong{display:block;font-size:clamp(1.5rem,3vw,2rem);font-variant-numeric:tabular-nums;min-height:1.25em}
 .keypad-readout span{display:block;color:var(--muted);font-size:.75rem;margin-top:3px}
+.stats-section{margin-top:22px}.stats-section:first-child{margin-top:6px}.stats-table{min-width:980px}.stats-table td,.stats-table th{white-space:nowrap}.half-game-list{display:grid;gap:9px}.half-game-card{width:100%;text-align:left;background:#162438;border:1px solid var(--line);padding:13px 15px;border-radius:14px;display:grid;gap:6px}.half-game-card:active{transform:translateY(1px)}.half-game-head{display:flex;justify-content:space-between;gap:10px;align-items:center}.half-game-names{color:var(--muted);font-size:.86rem}.half-game-results{display:flex;gap:7px;flex-wrap:wrap}.half-game-results span{font-size:.78rem;background:#22344a;border-radius:8px;padding:4px 7px}.stats-detail-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:14px}.stats-chart{background:#101a29;border:1px solid #2e4058;border-radius:14px;padding:10px;margin-top:10px;overflow:hidden}.stats-chart svg{display:block;width:100%;height:auto;overflow:visible}.chart-legend{display:flex;gap:10px 16px;flex-wrap:wrap;margin-top:10px}.chart-legend-item{display:flex;align-items:center;gap:6px;font-size:.82rem;color:#d5e0ee}.chart-legend-swatch{width:17px;height:4px;border-radius:3px;display:inline-block}.chart-empty{padding:20px;text-align:center;color:var(--muted)}.stats-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:12px 0}.stats-kpi{background:#162438;border:1px solid var(--line);padding:12px;border-radius:12px}.stats-kpi span{display:block;color:var(--muted);font-size:.75rem}.stats-kpi strong{display:block;font-size:1.1rem;margin-top:4px}.stats-back{margin-bottom:12px}
 .game-other{min-width:82px}
 @media(max-width:720px){
  .table-heading{align-items:flex-start}
@@ -161,6 +162,8 @@ let ronFocusedWinnerId=null;
 let ronDiscarderId=null;
 let tsumoInputValue='';
 let tsumoMode=''; // 'child' for 1300-2600, 'all' for 4000 all
+let tsumoWinnerId=null;
+let selectedSavedGameId=null;
 
 
 function $(id){return document.getElementById(id)}
@@ -188,7 +191,7 @@ function readSetup(){
  return {players,config:{format:'south',ronRule:'mleague',turnDirection,startPoints,returnPoints,honbaValue:300,notenPool:3000,renchanRule:'tenpai',uma:[1,2,3,4].map(i=>Number($('uma-'+i).value)||0)}};
 }
 function startGame(){try{const x=readSetup();game={id:uid(),createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),players:x.players,startingDealerId:x.players.find(p=>p.wind==='E').id,startingSeatOrder:x.players.slice().sort((a,b)=>POSITIONS.indexOf(a.position)-POSITIONS.indexOf(b.position)).map(p=>p.id),config:x.config,roundWind:0,handNumber:1,honba:0,pool:0,poolByPlayer:{},handSerial:1,events:[],active:true,awaitingManualFinish:false,scoringVersion:3,finishedAt:null,finishReason:null};undoStack=[];persist();render();toast('対局を開始しました');}catch(e){alert(e.message)}}
-function showScreen(which){$('screen-record').classList.toggle('active',which==='record');$('screen-stats').classList.toggle('active',which==='stats');$('nav-record').classList.toggle('active',which==='record');$('nav-stats').classList.toggle('active',which==='stats');if(which==='stats')renderStats();}
+function showScreen(which){$('screen-record').classList.toggle('active',which==='record');$('screen-stats').classList.toggle('active',which==='stats');$('nav-record').classList.toggle('active',which==='record');$('nav-stats').classList.toggle('active',which==='stats');if(which==='stats'){selectedSavedGameId=null;renderStats();}}
 function windFor(p){return p.wind}
 function currentDealer(){return game.players.find(p=>p.wind==='E')}
 function currentRoundLabel(){return ROUND_NAMES[game.roundWind]+game.handNumber+'局'}
@@ -321,14 +324,16 @@ function keypadPress(value){
   ronAmountValues[ronFocusedWinnerId]=next;const readout=$('ron-readout');if(readout)readout.textContent=next?fmt(Number(next)):'—';updateRonPreview();return;
  }
  if($('modal-body').querySelector('#tsumo-keypad .keypad')){
+  if(!tsumoWinnerId){toast('先に和了者を選択してください');return}
   tsumoInputValue+=value;updateTsumoReadout();updateTsumoPreview();
  }
 }
 function keypadChildMode(){
+ if(!tsumoWinnerId){toast('先に和了者を選択してください');return}
  if(tsumoMode==='all'){tsumoInputValue=tsumoInputValue.split('-')[0]||''}
  tsumoMode='child';if(tsumoInputValue&&!tsumoInputValue.includes('-'))tsumoInputValue+='-';updateTsumoReadout();updateTsumoPreview();
 }
-function keypadAllMode(){tsumoMode='all';tsumoInputValue=tsumoInputValue.split('-')[0]||'';updateTsumoReadout();updateTsumoPreview()}
+function keypadAllMode(){if(!tsumoWinnerId){toast('先に和了者を選択してください');return}tsumoMode='all';tsumoInputValue=tsumoInputValue.split('-')[0]||'';updateTsumoReadout();updateTsumoPreview()}
 function keypadBackspace(){
  if($('modal-body').querySelector('#ron-keypad .keypad')){if(!ronFocusedWinnerId)return;ronAmountValues[ronFocusedWinnerId]=String(ronAmountValues[ronFocusedWinnerId]??'').slice(0,-1);const readout=$('ron-readout');if(readout)readout.textContent=ronAmountValues[ronFocusedWinnerId]?fmt(Number(ronAmountValues[ronFocusedWinnerId])):'—';updateRonPreview();return}
  if($('modal-body').querySelector('#tsumo-keypad .keypad')){tsumoInputValue=tsumoInputValue.slice(0,-1);if(!tsumoInputValue.includes('-')&&tsumoMode==='child')tsumoMode='';updateTsumoReadout();updateTsumoPreview()}
@@ -353,29 +358,33 @@ function confirmRon(){
  const details={discarderId:discarder,winnerIds:winners,winnerAmounts:amounts,stickRecipientId:recipient,poolCollected:game.pool};snapshot();closeModal();game.pool=0;game.poolByPlayer={};winners.forEach(id=>{const p=playerById(id);p.depositCount=0});game.players.forEach(p=>p.riichiThisHand=false);const dealerWins=winners.includes(currentDealer().id);commitEvent('ron',label,deltas,details,()=>advanceAfterWin(dealerWins),true);
 }
 function openTsumo(){
- tsumoInputValue='';tsumoMode='';
- const opts=selectOptions(game.players);
- openModal('ツモの入力',`<div class="field"><label>① 和了者</label><select id="tsumo-winner" onchange="renderTsumoPayers()">${opts}</select></div><div id="tsumo-payers"></div><div id="tsumo-keypad"></div><div class="footnote">子のツモ：子2人の支払額を入力し、「子のツモ」キーでハイフンを入れてから親の支払額を入力（例：1300-2600）。親のツモ：「オール」キーを押してから点数を入力（例：4000オール）。入力点数は本場分を含む実際の移動点数です。</div>`,'<button class="soft" onclick="closeModal()">キャンセル</button><button class="primary" onclick="confirmTsumo()">点数移動を確定</button>');
+ tsumoInputValue='';tsumoMode='';tsumoWinnerId=null;
+ const buttons=game.players.map(p=>`<button type="button" class="choice" data-id="${p.id}" onclick="selectTsumoWinner('${p.id}')" aria-pressed="false">${esc(p.name)}（${WIND_NAMES[p.wind].replace('家','')}）</button>`).join('');
+ const body=`<div class="field"><label>① 和了者</label><div class="ron-player-grid" id="tsumo-winners">${buttons}</div></div><div id="tsumo-payers"></div><div id="tsumo-keypad">${keypadMarkup('tsumo')}</div><div class="footnote">子のツモ：子2人の支払額-親の支払額（例：1300-2600）。親のツモ：「オール」キーを押してから点数を入力（例：4000オール）。入力点数は本場分を含む実際の移動点数です。</div>`;
+ openModal('ツモの入力',body,'<button class="soft" onclick="closeModal()">キャンセル</button><button class="primary" onclick="confirmTsumo()">点数移動を確定</button>');
+ renderTsumoPayers();
+}
+function selectTsumoWinner(id){
+ if(tsumoWinnerId!==id){tsumoWinnerId=id;tsumoInputValue='';tsumoMode='';}
  renderTsumoPayers();
 }
 function renderTsumoPayers(){
- const winner=$('tsumo-winner').value,winnerPlayer=playerById(winner);if(!winnerPlayer)return;
- tsumoInputValue='';tsumoMode='';
- const isDealer=winnerPlayer.wind==='E';
- $('tsumo-payers').innerHTML=`<div class="keypad-readout"><strong id="tsumo-readout">—</strong><span>${isDealer?'親のツモ：3人が同額を支払います':'子のツモ：子2人・親それぞれの支払額を入力します'}</span></div>`;
- $('tsumo-keypad').innerHTML=keypadMarkup('tsumo');
+ document.querySelectorAll('#tsumo-winners .choice').forEach(b=>{const selected=b.dataset.id===tsumoWinnerId;b.classList.toggle('selected',selected);b.setAttribute('aria-pressed',String(selected));});
+ const winner=tsumoWinnerId?playerById(tsumoWinnerId):null;
+ const hint=!winner?'和了者を選択してください':winner.wind==='E'?'親のツモ：子3人が同額を支払います':'子のツモ：子2人・親それぞれの支払額を入力します';
+ $('tsumo-payers').innerHTML=`<div class="keypad-readout"><strong id="tsumo-readout">—</strong><span id="tsumo-readout-hint">${hint}</span></div>`;
  $('modal-backdrop').querySelector('.modal').classList.add('keypad-modal');
- updateTsumoPreview();
+ updateTsumoReadout();
 }
 function updateTsumoReadout(){
  const el=$('tsumo-readout');if(!el)return;
  let shown=tsumoInputValue;
  if(tsumoMode==='all'&&shown)shown+='オール';
  el.textContent=shown||'—';
+ const hint=$('tsumo-readout-hint');if(hint){const winner=tsumoWinnerId?playerById(tsumoWinnerId):null;hint.textContent=!winner?'和了者を選択してください':winner.wind==='E'?'親のツモ：子3人が同額を支払います':'子のツモ：子2人・親それぞれの支払額です';}
 }
-
 function getTsumoPayments(){
- const winner=$('tsumo-winner').value,winnerPlayer=playerById(winner),payers=playerOptions([winner]),payments={};
+ const winner=tsumoWinnerId,winnerPlayer=winner?playerById(winner):null,payers=playerOptions([winner]),payments={};
  if(!winnerPlayer)throw new Error('和了者を選択してください。');
  if(winnerPlayer.wind==='E'){
   if(tsumoMode!=='all'||!/^\d+$/.test(tsumoInputValue))throw new Error('親のツモは点数を入力して「オール」を選択してください。');
@@ -391,7 +400,7 @@ function getTsumoPayments(){
 }
 function updateTsumoPreview(){}
 function confirmTsumo(){
- const winner=$('tsumo-winner').value;let payments;try{payments=getTsumoPayments()}catch(e){alert(e.message);return}
+ const winner=tsumoWinnerId;let payments;try{payments=getTsumoPayments()}catch(e){alert(e.message);return}
  const deltas={[winner]:0};let total=0;for(const [id,amount] of Object.entries(payments)){deltas[id]=-amount;total+=amount;deltas[winner]+=amount}
  const poolValue=game.pool*1000;deltas[winner]+=poolValue;
  const paymentLines=Object.entries(payments).map(([id,amount])=>`${playerById(id).name}の支払：−${yen(amount)}`);
@@ -500,15 +509,166 @@ function finishGame(reason='手動終了'){
  game.finishDetails={poolSticksAwarded:poolSettlement.leaderIds.length?poolSettlement.allocations:{},poolLeaderIds:poolSettlement.leaderIds};
  savedGames.push(clone(game));undoStack=[];persist();render();showScreen('stats');toast('半荘記録を保存しました');
 }
-function renderStats(){const el=$('stats-content');if(!el)return;if(!savedGames.length){el.innerHTML='<div class="empty">保存済みの半荘記録はまだありません。記録モードで対局を行うと、ここに成績が集計されます。</div>';return}
- const map=new Map();for(const g of savedGames){const participants=new Set(g.players.map(p=>p.name));for(const p of g.players){if(!map.has(p.name))map.set(p.name,{name:p.name,games:0,first:0,second:0,third:0,fourth:0,score:0,rankPoint:0,agari:0,houjuu:0,hands:new Set()});const s=map.get(p.name);s.games++;s.score+=p.score-g.config.startPoints;s.rankPoint+=(g.results?.find(r=>r.playerId===p.id)?.rankPoint)||0;const r=g.results?.find(r=>r.playerId===p.id)?.rank;if(r===1)s.first++;if(r===2)s.second++;if(r===3)s.third++;if(r===4)s.fourth++;}
-  const serials=new Set(g.events.filter(e=>['ron','tsumo','draw'].includes(e.type)).map(e=>e.handKey));for(const p of g.players){const s=map.get(p.name);for(const key of serials)s.hands.add(g.id+':'+key)}for(const e of g.events){if(e.type==='ron'){for(const id of e.details.winnerIds||[]){const p=g.players.find(x=>x.id===id);if(p&&map.has(p.name))map.get(p.name).agari++}const d=g.players.find(x=>x.id===e.details.discarderId);if(d&&map.has(d.name))map.get(d.name).houjuu++}if(e.type==='tsumo'){const p=g.players.find(x=>x.id===e.details.winnerId);if(p&&map.has(p.name))map.get(p.name).agari++}}
+function nameKey(name){return String(name??'').trim().toLocaleLowerCase('ja-JP')}
+function resultRowsForGame(g){
+ if(Array.isArray(g.results)&&g.results.length)return g.results;
+ try{return buildFinalResults(g)}catch{return []}
+}
+function eventPlayerId(e,kind){
+ if(kind==='riichi')return e.details?.playerId;
+ if(kind==='ron')return e.details?.discarderId;
+ if(kind==='tsumo')return e.details?.winnerId;
+ return null;
+}
+function getWinEventAmounts(e){
+ if(e.type==='ron'){
+  const amounts=e.details?.winnerAmounts||{};
+  const ids=e.details?.winnerIds||[];
+  const values=ids.map(id=>Number(amounts[id])).filter(v=>Number.isFinite(v)&&v>0);
+  if(values.length)return values;
+  const discarderDelta=Number(e.deltas?.[e.details?.discarderId]||0);
+  return discarderDelta<0?[Math.abs(discarderDelta)]:[];
  }
- const rows=[...map.values()].sort((a,b)=>b.rankPoint-a.rankPoint);const totalGames=savedGames.length;el.innerHTML=`<div class="stats-grid"><div class="stat-card"><span>保存済み半荘</span><strong>${totalGames}</strong></div><div class="stat-card"><span>登録プレイヤー</span><strong>${map.size}</strong></div><div class="stat-card"><span>記録イベント</span><strong>${savedGames.reduce((n,g)=>n+g.events.length,0)}</strong></div><div class="stat-card"><span>集計対象期間</span><strong style="font-size:1rem">全期間</strong></div></div><h2 class="section-title">プレイヤー別成績</h2><div class="table-scroll"><table><thead><tr><th>プレイヤー</th><th>半荘数</th><th>1着率</th><th>2着率</th><th>3着率</th><th>4着率</th><th>累計素点差</th><th>順位点</th><th>和了</th><th>放銃</th><th>参加局数</th><th>和了率</th><th>放銃率</th></tr></thead><tbody>${rows.map(s=>{const hands=s.hands.size||0;return `<tr><td><strong>${esc(s.name)}</strong></td><td>${s.games}</td><td>${(s.first/s.games*100).toFixed(1)}%</td><td>${(s.second/s.games*100).toFixed(1)}%</td><td>${(s.third/s.games*100).toFixed(1)}%</td><td>${(s.fourth/s.games*100).toFixed(1)}%</td><td>${s.score>0?'+':''}${fmt(s.score)}</td><td>${s.rankPoint.toFixed(1)}</td><td>${s.agari}</td><td>${s.houjuu}</td><td>${hands}</td><td>${hands?(s.agari/hands*100).toFixed(1)+'%':'—'}</td><td>${hands?(s.houjuu/hands*100).toFixed(1)+'%':'—'}</td></tr>`}).join('')}</tbody></table></div><h2 class="section-title" style="margin-top:22px">保存済み半荘</h2><div class="table-scroll"><table><thead><tr><th>日時</th><th>終了理由</th><th>参加者</th><th>イベント数</th><th>結果</th></tr></thead><tbody>${savedGames.slice().reverse().map(g=>`<tr><td>${new Date(g.finishedAt||g.createdAt).toLocaleString('ja-JP')}</td><td>${esc(g.finishReason||'終了')}</td><td>${g.players.map(p=>esc(p.name)).join('・')}</td><td>${g.events.length}</td><td>${(g.results||[]).map(r=>`${r.rank}位${r.tied?'タイ':''} ${esc(r.name)} (${fmt(r.score)} / ${Number(r.rankPoint).toFixed(1)}P)`).join('<br>')}</td></tr>`).join('')}</tbody></table></div><div class="toolbar"><button class="soft" onclick="exportCsv()">成績CSVを書き出す</button><button class="soft" onclick="document.getElementById('restore-file').click()">バックアップを復元</button><button class="danger" onclick="clearSavedGames()">保存済み記録を削除</button></div><p class="footnote">集計の分母は、各半荘でイベントが記録された局の数を参加局数として算出しています。和了はロン・ツモ、放銃はロンの放銃者を数えます。点数修正や任意の点数移動は和了・放銃回数に含めません。データはこの端末のブラウザ内に保存されます。</p>`}
-function clearSavedGames(){if(!confirm('この端末に保存された半荘記録をすべて削除します。この操作は取り消せません。事前にバックアップしますか？'))return;savedGames=[];persist();renderStats();toast('保存済み記録を削除しました')}
+ if(e.type==='tsumo'){
+  const payments=e.details?.payments||{};
+  const values=Object.values(payments).map(Number).filter(v=>Number.isFinite(v)&&v>0);
+  if(values.length)return [values.reduce((a,b)=>a+b,0)];
+  const winnerDelta=Number(e.deltas?.[e.details?.winnerId]||0)-Number(e.details?.poolCollected||0)*1000;
+  return winnerDelta>0?[winnerDelta]:[];
+ }
+ return [];
+}
+function getGameEventStats(g){
+ const byId=new Map(g.players.map(p=>[p.id,{riichi:0,ron:0,tsumo:0,houjuu:0,agariPoints:0,houjuuPoints:0,tenpai:0,draws:0}]));
+ for(const e of (g.events||[])){
+  if(e.type==='riichi'){
+   const s=byId.get(e.details?.playerId);if(s)s.riichi++;
+  }else if(e.type==='ron'){
+   const winnerIds=e.details?.winnerIds|| (e.details?.winnerId?[e.details.winnerId]:[]);
+   const amounts=e.details?.winnerAmounts||{};
+   for(const id of winnerIds){const s=byId.get(id);if(s){s.ron++;const amount=Number(amounts[id]);if(Number.isFinite(amount)&&amount>0)s.agariPoints+=amount;}}
+   const discarder=byId.get(e.details?.discarderId);if(discarder){discarder.houjuu++;const values=getWinEventAmounts(e);discarder.houjuuPoints+=values.reduce((a,b)=>a+b,0);}
+  }else if(e.type==='tsumo'){
+   const s=byId.get(e.details?.winnerId);if(s){s.tsumo++;const values=getWinEventAmounts(e);s.agariPoints+=values[0]||0;}
+  }else if(e.type==='draw'){
+   const tenpaiIds=e.details?.tenpaiIds||[];
+   for(const [id,s] of byId){s.draws++;if(tenpaiIds.includes(id))s.tenpai++;}
+  }
+ }
+ // Legacy ron records may not carry winnerAmounts; recover actual received points from the event delta,
+ // excluding the riichi pool which is separately recorded in poolCollected.
+ for(const e of (g.events||[]))if(e.type==='ron'){
+  const amounts=e.details?.winnerAmounts||{};const ids=e.details?.winnerIds||[];
+  for(const id of ids){const s=byId.get(id);if(s&&!(Number(amounts[id])>0)){const d=Number(e.deltas?.[id]||0)-Number(e.details?.poolCollected||0)*1000;if(d>0)s.agariPoints+=d;}}
+ }
+ return byId;
+}
+function getGameHandCount(g){
+ return new Set((g.events||[]).filter(e=>['ron','tsumo','draw'].includes(e.type)).map(e=>e.handKey||`${e.handLabel||''}:${e.at||''}`)).size;
+}
+function buildCumulativeStats(){
+ const map=new Map();
+ for(const g of savedGames){
+  const results=resultRowsForGame(g),handCount=getGameHandCount(g),eventStats=getGameEventStats(g);
+  for(const p of g.players){
+   const key=nameKey(p.name);if(!map.has(key))map.set(key,{name:p.name,games:0,ranks:[0,0,0,0],totalPoints:0,participatedHands:0,agari:0,ron:0,tsumo:0,houjuu:0,riichi:0,draws:0,tenpai:0,agariPoints:0,houjuuPoints:0});
+   const s=map.get(key);s.games++;s.participatedHands+=handCount;
+   const result=results.find(r=>r.playerId===p.id);
+   if(result){s.totalPoints+=Number(result.rankPoint)||0;if(result.rank>=1&&result.rank<=4)s.ranks[result.rank-1]++;}
+   const e=eventStats.get(p.id);if(e){s.agari+=e.ron+e.tsumo;s.ron+=e.ron;s.tsumo+=e.tsumo;s.houjuu+=e.houjuu;s.riichi+=e.riichi;s.draws+=e.draws;s.tenpai+=e.tenpai;s.agariPoints+=e.agariPoints;s.houjuuPoints+=e.houjuuPoints;}
+  }
+ }
+ return [...map.values()].map(s=>({...s,
+  firstRate:s.games?s.ranks[0]/s.games:0,secondRate:s.games?s.ranks[1]/s.games:0,thirdRate:s.games?s.ranks[2]/s.games:0,fourthRate:s.games?s.ranks[3]/s.games:0,
+  agariRate:s.participatedHands?s.agari/s.participatedHands:0,houjuuRate:s.participatedHands?s.houjuu/s.participatedHands:0,
+  tsumoRate:s.agari?s.tsumo/s.agari:0,riichiRate:s.participatedHands?s.riichi/s.participatedHands:0,
+  tenpaiRate:s.draws?s.tenpai/s.draws:0,averageAgari:s.agari?s.agariPoints/s.agari:0,averageHoujuu:s.houjuu?s.houjuuPoints/s.houjuu:0
+ })).sort((a,b)=>b.totalPoints-a.totalPoints||a.name.localeCompare(b.name,'ja'));
+}
+function chronologicalGames(){return savedGames.slice().sort((a,b)=>new Date(a.finishedAt||a.createdAt||0)-new Date(b.finishedAt||b.createdAt||0));}
+function buildCumulativePointSeries(){
+ const games=chronologicalGames(),names=new Map();
+ for(const g of games)for(const p of g.players)if(!names.has(nameKey(p.name)))names.set(nameKey(p.name),p.name);
+ const running=new Map([...names.keys()].map(k=>[k,0]));
+ const lines=[...names.entries()].map(([key,name],i)=>({name,color:CHART_COLORS[i%CHART_COLORS.length],values:[0]}));
+ const labels=['開始'];
+ for(let i=0;i<games.length;i++){
+  const g=games[i],results=resultRowsForGame(g);
+  for(const p of g.players){const r=results.find(x=>x.playerId===p.id);if(r)running.set(nameKey(p.name),(running.get(nameKey(p.name))||0)+(Number(r.rankPoint)||0));}
+  labels.push(`半荘${i+1}`);
+  for(const line of lines)line.values.push(running.get(nameKey(line.name))||0);
+ }
+ return {labels,lines};
+}
+const CHART_COLORS=['#60a5fa','#f97316','#4ade80','#f472b6','#a78bfa','#facc15','#22d3ee','#fb7185'];
+function chartNumber(v,mode){return mode==='score'?fmt(Math.round(v)):(Number(v).toFixed(1)+'P')}
+function buildLineChartSVG(labels,series,mode='points',aria='折れ線グラフ'){
+ const values=series.flatMap(x=>x.values).filter(Number.isFinite);if(!labels.length||!values.length)return '<div class="chart-empty">グラフに表示できるデータがありません。</div>';
+ const W=920,H=330,L=76,R=22,T=20,B=52,PW=W-L-R,PH=H-T-B;
+ let min=Math.min(...values),max=Math.max(...values);if(min===max){const pad=Math.max(1,Math.abs(max)*.08);min-=pad;max+=pad}else{const pad=(max-min)*.1;min-=pad;max+=pad;}
+ const y=v=>T+(max-v)/(max-min)*PH;const x=i=>L+(labels.length===1?PW/2:i*PW/Math.max(1,labels.length-1));
+ let grid='';for(let i=0;i<=4;i++){const v=max-(max-min)*i/4,yy=y(v);grid+=`<line x1="${L}" y1="${yy}" x2="${W-R}" y2="${yy}" stroke="#2c4058" stroke-width="1"/><text x="${L-10}" y="${yy+4}" text-anchor="end" fill="#9aabc1" font-size="12">${esc(chartNumber(v,mode))}</text>`;}
+ const stride=Math.max(1,Math.ceil((labels.length-1)/8));let xLabels='';labels.forEach((lab,i)=>{if(i===0||i===labels.length-1||i%stride===0)xLabels+=`<text x="${x(i)}" y="${H-19}" text-anchor="middle" fill="#9aabc1" font-size="11">${esc(lab)}</text>`;});
+ let paths='';for(const line of series){const pts=line.values.map((v,i)=>`${x(i)},${y(v)}`).join(' ');paths+=`<polyline points="${pts}" fill="none" stroke="${line.color}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;line.values.forEach((v,i)=>{paths+=`<circle cx="${x(i)}" cy="${y(v)}" r="3.2" fill="${line.color}"><title>${esc(line.name)} · ${esc(labels[i])}：${esc(chartNumber(v,mode))}</title></circle>`;});}
+ return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(aria)}">${grid}<line x1="${L}" y1="${T}" x2="${L}" y2="${H-B}" stroke="#62748b"/><line x1="${L}" y1="${H-B}" x2="${W-R}" y2="${H-B}" stroke="#62748b"/>${paths}${xLabels}</svg>`;
+}
+function chartLegend(series){return `<div class="chart-legend">${series.map(x=>`<span class="chart-legend-item"><i class="chart-legend-swatch" style="background:${x.color}"></i>${esc(x.name)}</span>`).join('')}</div>`;}
+function signedPoint(v){const n=Number(v)||0;return (n>0?'+':'')+n.toFixed(1)+'P';}
+function displayRate(n,d){return d>0?((n/d)*100).toFixed(1)+'%':'—';}
+function renderStats(){
+ const el=$('stats-content');if(!el)return;
+ if(!savedGames.length){selectedSavedGameId=null;el.innerHTML='<div class="empty">保存済みの半荘記録はまだありません。記録モードで対局を行うと、ここに成績が集計されます。</div>';return;}
+ if(selectedSavedGameId){const selected=savedGames.find(g=>g.id===selectedSavedGameId);if(selected){renderHalfGameDetail(selected);return;}selectedSavedGameId=null;}
+ const rows=buildCumulativeStats(),chart=buildCumulativePointSeries(),games=savedGames.slice().sort((a,b)=>new Date(b.finishedAt||b.createdAt||0)-new Date(a.finishedAt||a.createdAt||0));
+ el.innerHTML=`
+ <section class="stats-section"><h2 class="section-title">累計プレイヤー成績</h2><div class="table-scroll"><table class="stats-table"><thead><tr><th>プレイヤー</th><th>累計ポイント</th><th>1着率</th><th>2着率</th><th>3着率</th><th>4着率</th><th>和了率</th><th>放銃率</th><th>ツモ率</th><th>立直率</th><th>流局聴牌率</th><th>平均和了点</th><th>平均放銃点</th></tr></thead><tbody>${rows.map(s=>`<tr><td><strong>${esc(s.name)}</strong></td><td><strong>${signedPoint(s.totalPoints)}</strong></td><td>${displayRate(s.ranks[0],s.games)}</td><td>${displayRate(s.ranks[1],s.games)}</td><td>${displayRate(s.ranks[2],s.games)}</td><td>${displayRate(s.ranks[3],s.games)}</td><td>${displayRate(s.agari,s.participatedHands)}<div class="subtle">${s.agari}/${s.participatedHands}</div></td><td>${displayRate(s.houjuu,s.participatedHands)}<div class="subtle">${s.houjuu}/${s.participatedHands}</div></td><td>${displayRate(s.tsumo,s.agari)}<div class="subtle">${s.tsumo}/${s.agari}</div></td><td>${displayRate(s.riichi,s.participatedHands)}<div class="subtle">${s.riichi}/${s.participatedHands}</div></td><td>${displayRate(s.tenpai,s.draws)}<div class="subtle">${s.tenpai}/${s.draws}</div></td><td>${s.agari?fmt(Math.round(s.averageAgari))+'点':'—'}</td><td>${s.houjuu?fmt(Math.round(s.averageHoujuu))+'点':'—'}</td></tr>`).join('')}</tbody></table></div><p class="footnote">各率の分母は、和了率・放銃率・立直率が参加局数、ツモ率が和了回数、流局聴牌率が流局回数です。平均和了点・平均放銃点は実際の支払点数（本場分を含む）を対象とし、供託の回収分は含みません。</p></section>
+ <section class="stats-section"><h2 class="section-title">累計ポイント推移</h2><div class="stats-chart">${buildLineChartSVG(chart.labels,chart.lines,'points','プレイヤー別の累計ポイント推移')}${chartLegend(chart.lines)}</div><p class="footnote">半荘の終了順に、各プレイヤーの素点・順位点・オカウマを合算しています。参加していない半荘では累計ポイントを維持します。</p></section>
+ <section class="stats-section"><h2 class="section-title">保存済み半荘</h2><div class="half-game-list">${games.map((g)=>{const date=new Date(g.finishedAt||g.createdAt||0).toLocaleString('ja-JP');const results=resultRowsForGame(g).slice().sort((a,b)=>Number(a.rank)-Number(b.rank));return `<button class="half-game-card" onclick="openSavedGameDetail('${esc(g.id)}')"><div class="half-game-head"><strong>${esc(date)}</strong><span class="pill">詳細を見る ›</span></div><div class="half-game-names">${g.players.map(p=>esc(p.name)).join(' ・ ')}</div><div class="half-game-results">${results.map(r=>`<span>${r.rank}位 ${esc(r.name)} ${signedPoint(r.rankPoint)}</span>`).join('')}</div></button>`;}).join('')}</div></section>
+ <div class="toolbar"><button class="soft" onclick="exportCsv()">累計成績CSVを書き出す</button><button class="soft" onclick="document.getElementById('restore-file').click()">バックアップを復元</button><button class="danger" onclick="clearSavedGames()">保存済み記録を削除</button></div>`;
+}
+function openSavedGameDetail(id){selectedSavedGameId=id;renderStats();$('stats-content')?.scrollIntoView({behavior:'smooth',block:'start'});}
+function showSavedGamesOverview(){selectedSavedGameId=null;renderStats();}
+function getHalfGamePointSeries(g){
+ const start=Number(g.config?.startPoints)||25000,scores=Object.fromEntries(g.players.map(p=>[p.id,start]));
+ const labels=['開始'],snapshots=g.players.map(p=>({name:p.name,id:p.id,color:CHART_COLORS[g.players.indexOf(p)%CHART_COLORS.length],values:[start]}));
+ const repeats=new Map();let lastCaptured={...scores};
+ for(const e of (g.events||[])){
+  for(const [id,delta] of Object.entries(e.deltas||{}))if(scores[id]!==undefined)scores[id]+=Number(delta)||0;
+  if(['ron','tsumo','draw'].includes(e.type)){
+   const raw=e.handLabel||'局';const n=(repeats.get(raw)||0)+1;repeats.set(raw,n);labels.push(n>1?`${raw} (${n})`:raw);
+   for(const line of snapshots)line.values.push(scores[line.id]);lastCaptured={...scores};
+  }
+ }
+ const differs=g.players.some(p=>Math.round((scores[p.id]||0)-(lastCaptured[p.id]||0))!==0);
+ if(differs){labels.push('終了時');for(const line of snapshots)line.values.push(Number(g.players.find(p=>p.id===line.id)?.score??scores[line.id]));}
+ return {labels,lines:snapshots.map(({name,color,values})=>({name,color,values}))};
+}
+function getHalfGameDetailRows(g){
+ const events=getGameEventStats(g),results=resultRowsForGame(g);
+ return g.players.map(p=>{
+  const e=events.get(p.id)||{riichi:0,ron:0,tsumo:0,houjuu:0};const result=results.find(r=>r.playerId===p.id);
+  return {player:p,rawPoints:(p.score-(Number(g.config?.returnPoints)||30000))/1000,points:Number(result?.rankPoint)||0,riichi:e.riichi,ron:e.ron,tsumo:e.tsumo,houjuu:e.houjuu};
+ }).sort((a,b)=>b.player.score-a.player.score);
+}
+function renderHalfGameDetail(g){
+ const el=$('stats-content'),rows=getHalfGameDetailRows(g),series=getHalfGamePointSeries(g),date=new Date(g.finishedAt||g.createdAt||0).toLocaleString('ja-JP');
+ const results=resultRowsForGame(g).slice().sort((a,b)=>Number(a.rank)-Number(b.rank));
+ el.innerHTML=`<button class="soft small stats-back" onclick="showSavedGamesOverview()">‹ 保存済み半荘一覧へ戻る</button><div class="stats-detail-head"><div><h2 class="section-title" style="margin:0">半荘詳細</h2><p class="subtle">${esc(date)} ・ ${g.events?.length||0}件の記録イベント</p></div><span class="pill">${esc(g.finishReason||'手動終了')}</span></div>
+ <div class="stats-kpis"><div class="stats-kpi"><span>対局形式</span><strong>東南戦</strong></div><div class="stats-kpi"><span>開始持ち点</span><strong>${fmt(g.config?.startPoints||25000)}点</strong></div><div class="stats-kpi"><span>供託精算</span><strong>${fmt((g.finishDetails?.poolSticksAwarded?Object.values(g.finishDetails.poolSticksAwarded).reduce((a,b)=>a+b,0):0))}点</strong></div></div>
+ <section class="stats-section"><h3 class="section-title">プレイヤー別成績</h3><div class="table-scroll"><table class="stats-table"><thead><tr><th>プレイヤー</th><th>素点</th><th>ポイント</th><th>立直回数</th><th>ロン回数</th><th>ツモ回数</th><th>放銃回数</th></tr></thead><tbody>${rows.map(r=>`<tr><td><strong>${esc(r.player.name)}</strong></td><td>${signedPoint(r.rawPoints)}</td><td><strong>${signedPoint(r.points)}</strong></td><td>${r.riichi}</td><td>${r.ron}</td><td>${r.tsumo}</td><td>${r.houjuu}</td></tr>`).join('')}</tbody></table></div><p class="footnote">素点は（最終持ち点−返し点）を1,000点＝1.0Pで換算した値です。ポイントは素点に順位点・オカウマを加えた最終成績です。</p></section>
+ <section class="stats-section"><h3 class="section-title">局ごとの持ち点推移</h3><div class="stats-chart">${buildLineChartSVG(series.labels,series.lines,'score','局ごとのプレイヤー持ち点推移')}${chartLegend(series.lines)}</div><p class="footnote">開始時点と各局の和了・流局後の持ち点を表示します。最後に供託精算や点数修正がある場合は「終了時」として反映します。</p></section>
+ <section class="stats-section"><h3 class="section-title">最終順位</h3><div class="table-scroll"><table><thead><tr><th>順位</th><th>プレイヤー</th><th>最終持ち点</th><th>ポイント</th></tr></thead><tbody>${results.map(r=>`<tr><td>${r.rank}位${r.tied?'タイ':''}</td><td>${esc(r.name)}</td><td>${fmt(r.score)}点</td><td>${signedPoint(r.rankPoint)}</td></tr>`).join('')}</tbody></table></div></section>`;
+}
+function clearSavedGames(){if(!confirm('この端末に保存された半荘記録をすべて削除します。この操作は取り消せません。事前にバックアップしますか？'))return;savedGames=[];selectedSavedGameId=null;persist();renderStats();toast('保存済み記録を削除しました')}
+
 function exportBackup(){const data={format:'mahjong-scorekeeper-backup',version:3,exportedAt:new Date().toISOString(),game,savedGames,undoStack};const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});downloadBlob(blob,'mahjong-scorekeeper-backup-'+new Date().toISOString().slice(0,10)+'.json');toast('バックアップを書き出しました')}
 function restoreBackup(e){const file=e.target.files?.[0];if(!file)return;const reader=new FileReader();reader.onload=()=>{try{const data=JSON.parse(reader.result);if(data.format!=='mahjong-scorekeeper-backup'||!Array.isArray(data.savedGames))throw new Error('形式が違います');if(!confirm('現在の保存データに現在の記録をバックアップの内容で置き換えますか？'))return;savedGames=data.savedGames;game=data.game||null;undoStack=Array.isArray(data.undoStack)?data.undoStack:[];migrateLoadedData();persist();render();renderStats();toast('バックアップを復元しました')}catch(err){alert('バックアップを読み込めませんでした：'+err.message)}e.target.value=''};reader.readAsText(file)}
-function exportCsv(){const lines=[['プレイヤー','半荘数','1着','2着','3着','4着','累計素点差','順位点','和了','放銃'].join(',')];const map=new Map();for(const g of savedGames){for(const p of g.players){const key=p.name;if(!map.has(key))map.set(key,{games:0,ranks:[0,0,0,0],score:0,rankPoint:0,agari:0,houjuu:0});const s=map.get(key);s.games++;s.score+=p.score-g.config.startPoints;const r=g.results?.find(x=>x.playerId===p.id);if(r){s.ranks[r.rank-1]++;s.rankPoint+=r.rankPoint}}for(const e of g.events){if(e.type==='ron'){for(const id of e.details.winnerIds||[]){const p=g.players.find(x=>x.id===id);if(p)map.get(p.name).agari++}const d=g.players.find(x=>x.id===e.details.discarderId);if(d)map.get(d.name).houjuu++}if(e.type==='tsumo'){const p=g.players.find(x=>x.id===e.details.winnerId);if(p)map.get(p.name).agari++}}}for(const [name,s] of map){lines.push([csv(name),s.games,...s.ranks,s.score,s.rankPoint.toFixed(1),s.agari,s.houjuu].join(','))}downloadBlob(new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'}),'mahjong-scorekeeper-stats.csv')}
+function exportCsv(){
+ const rows=buildCumulativeStats();const header=['プレイヤー','半荘数','累計ポイント','1着率','2着率','3着率','4着率','和了率','放銃率','ツモ率','立直率','流局聴牌率','平均和了点','平均放銃点'];
+ const lines=[header.join(',')];
+ for(const s of rows){lines.push([csv(s.name),s.games,signedPoint(s.totalPoints),displayRate(s.ranks[0],s.games),displayRate(s.ranks[1],s.games),displayRate(s.ranks[2],s.games),displayRate(s.ranks[3],s.games),displayRate(s.agari,s.participatedHands),displayRate(s.houjuu,s.participatedHands),displayRate(s.tsumo,s.agari),displayRate(s.riichi,s.participatedHands),displayRate(s.tenpai,s.draws),s.agari?Math.round(s.averageAgari):'',s.houjuu?Math.round(s.averageHoujuu):''].join(','));}
+ downloadBlob(new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'}),'mahjong-scorekeeper-cumulative-stats.csv');
+}
 function csv(s){return '"'+String(s).replace(/"/g,'""')+'"'}
 function downloadBlob(blob,name){const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 
