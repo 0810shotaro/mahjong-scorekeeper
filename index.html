@@ -19,9 +19,10 @@
 .modal.keypad-modal{width:min(520px,100%);max-height:calc(100dvh - 20px);padding:14px}
 .modal.keypad-modal .modal-body{gap:8px}
 .modal.keypad-modal .modal-foot{margin-top:9px}
-.ron-winner-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
-.ron-winner-grid .choice{min-width:0;min-height:42px;padding:8px 4px;text-align:center;font-size:.86rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ron-winner-grid .choice.selected{border:2px solid #48a1ff;background:#18385e}
+.ron-player-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.ron-player-grid .choice{min-width:0;min-height:48px;padding:10px 8px;text-align:center;font-size:.9rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ron-player-grid .choice.selected{border:2px solid #48a1ff;background:#18385e}
+.ron-player-grid .choice:disabled{opacity:.32;border-style:dashed}
 .keypad-readout .readout-hint{font-size:.75rem;color:var(--muted);margin-top:3px}
 .keypad{display:grid;gap:7px;user-select:none;-webkit-user-select:none;touch-action:manipulation}
 .keypad-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
@@ -158,6 +159,7 @@ let currentModalAction=null;
 let pointGapPlayerId=null;
 let ronAmountValues={};
 let ronFocusedWinnerId=null;
+let ronDiscarderId=null;
 let tsumoInputValue='';
 let tsumoMode=''; // 'child' for 1300-2600, 'all' for 4000 all
 
@@ -241,58 +243,61 @@ function selectOptions(players,selected=''){return players.map(p=>`<option value
 function openWinType(){if(!game?.active)return;openModal('和了の種類を選択',`<div class="choice-grid"><button class="choice" onclick="openRon()"><strong>ロン</strong><div class="subtle">和了者・放銃者・点数を入力</div></button><button class="choice" onclick="openTsumo()"><strong>ツモ</strong><div class="subtle">親・子の支払点数を一括入力</div></button></div><div class="footnote">入力する点数は本場分を含む実際の移動点数です。供託は別途自動で回収します。</div>`,'<button class="soft" onclick="closeModal()">キャンセル</button>')}
 function isMLeagueRon(){return (game.config.ronRule||'multi')==='mleague'}
 function openRon(){
- ronAmountValues={};ronFocusedWinnerId=null;
- const winnerUI=`<div class="field"><label>① 和了者${isMLeagueRon()?'':'（複数選択可）'}</label><div class="ron-winner-grid" id="ron-winners">${game.players.map(p=>`<button type="button" class="choice" data-id="${p.id}" onclick="toggleWinner(this)">${esc(p.name)}（${WIND_NAMES[p.wind].replace('家','')}）</button>`).join('')}</div></div>`;
- const opts=selectOptions(game.players);
+ ronAmountValues={};ronFocusedWinnerId=null;ronDiscarderId=null;
+ const playerButtons=game.players.map(p=>`<button type="button" class="choice" data-id="${p.id}" onclick="toggleWinner(this)" aria-pressed="false">${esc(p.name)}（${WIND_NAMES[p.wind].replace('家','')}）</button>`).join('');
+ const discarderButtons=game.players.map(p=>`<button type="button" class="choice" data-id="${p.id}" onclick="selectRonDiscarder('${p.id}')" aria-pressed="false">${esc(p.name)}（${WIND_NAMES[p.wind].replace('家','')}）</button>`).join('');
+ const winnerUI=`<div class="field"><label>① 和了者${isMLeagueRon()?'':'（複数選択可）'}</label><div class="ron-player-grid" id="ron-winners">${playerButtons}</div></div>`;
+ const discarderUI=`<div class="field"><label>② 放銃者</label><div class="ron-player-grid" id="ron-discarders">${discarderButtons}</div></div>`;
  const stickField=isMLeagueRon()?'':`<div id="ron-stick-field" class="field hidden"><label>供託の受取人</label><select id="ron-stick-recipient"></select><div class="subtle">複数ロンの場合、供託を受け取る和了者を選択します。</div></div>`;
- const body=`${winnerUI}<div class="field"><label>② 放銃者</label><select id="ron-discarder">${opts}</select></div><div id="ron-amounts"></div><div id="ron-keypad"></div>${stickField}<div class="footnote">点数は本場分を含む実際の移動点数です。供託は和了者に自動で移動します。</div>`;
+ const body=`${winnerUI}${discarderUI}<div id="ron-amounts"></div><div id="ron-keypad"></div>${stickField}<div class="footnote">和了者と放銃者を選択し、点数を入力してください。点数は本場分を含む実際の移動点数です。</div>`;
  openModal('ロンの入力',body,'<button class="soft" onclick="closeModal()">キャンセル</button><button class="primary" onclick="confirmRon()">点数移動を確定</button>');
- $('ron-discarder').addEventListener('change',syncRonDiscarder);
- syncRonDiscarder();
-}
-function syncRonDiscarder(){
- const discarder=$('ron-discarder')?.value;
- document.querySelectorAll('#ron-winners .choice').forEach(b=>{
-  const blocked=b.dataset.id===discarder;
-  b.classList.toggle('hidden',blocked);
-  if(blocked)b.classList.remove('selected');
- });
+ renderRonChoices();
  updateRonAmounts();
+}
+function selectedRonWinners(){return [...document.querySelectorAll('#ron-winners .choice.selected')].map(b=>b.dataset.id)}
+function renderRonChoices(){
+ const winners=selectedRonWinners();
+ document.querySelectorAll('#ron-winners .choice').forEach(b=>{
+  const selected=winners.includes(b.dataset.id),blocked=b.dataset.id===ronDiscarderId;
+  b.classList.toggle('selected',selected);b.disabled=blocked;b.setAttribute('aria-pressed',String(selected));
+ });
+ document.querySelectorAll('#ron-discarders .choice').forEach(b=>{
+  const selected=b.dataset.id===ronDiscarderId,blocked=winners.includes(b.dataset.id);
+  b.classList.toggle('selected',selected);b.disabled=blocked;b.setAttribute('aria-pressed',String(selected));
+ });
 }
 function toggleWinner(btn){
  const id=btn.dataset.id,already=btn.classList.contains('selected');
+ if(id===ronDiscarderId){toast('放銃者と和了者は別のプレイヤーを選択してください');return}
  if(isMLeagueRon()){
   document.querySelectorAll('#ron-winners .choice').forEach(b=>b.classList.toggle('selected',b===btn));
   ronFocusedWinnerId=id;
  }else if(!already){
-  btn.classList.add('selected');
-  ronFocusedWinnerId=id;
+  btn.classList.add('selected');ronFocusedWinnerId=id;
  }else if(ronFocusedWinnerId!==id){
-  // A selected winner can be tapped again to switch the keypad's input target.
+  // Tapping an already selected winner switches the keypad input target.
   ronFocusedWinnerId=id;
  }else{
   btn.classList.remove('selected');
-  const remaining=selectedRonWinners();
-  ronFocusedWinnerId=remaining[0]||null;
+  const remaining=selectedRonWinners();ronFocusedWinnerId=remaining[0]||null;
  }
- updateRonAmounts();
+ renderRonChoices();updateRonAmounts();
 }
-function selectedRonWinners(){return [...document.querySelectorAll('#ron-winners .choice.selected')].map(b=>b.dataset.id)}
+function selectRonDiscarder(id){
+ if(selectedRonWinners().includes(id)){toast('和了者と放銃者は別のプレイヤーを選択してください');return}
+ ronDiscarderId=id;renderRonChoices();
+}
 function updateRonAmounts(){
  const ids=selectedRonWinners(),div=$('ron-amounts');if(!div)return;
  ids.forEach(id=>{if(ronAmountValues[id]===undefined)ronAmountValues[id]=''});
  if(!ids.includes(ronFocusedWinnerId))ronFocusedWinnerId=ids[0]||null;
- if(ids.length){
-  const focused=playerById(ronFocusedWinnerId);
-  const raw=String(ronAmountValues[ronFocusedWinnerId]??'');
-  const display=raw?fmt(Number(raw)):'—';
-  div.innerHTML=`<div class="keypad-readout"><strong id="ron-readout">${display}</strong><span class="readout-hint" id="ron-readout-hint">${esc(focused?.name||'和了者')}への移動点数</span></div>`;
-  $('ron-keypad').innerHTML=keypadMarkup('ron');
- }else{
-  div.innerHTML='<div class="subtle">和了者を選択してください。</div>';
-  $('ron-keypad').innerHTML='';
- }
- $('modal-backdrop').querySelector('.modal').classList.toggle('keypad-modal',ids.length>0);
+ const focused=ronFocusedWinnerId?playerById(ronFocusedWinnerId):null;
+ const raw=focused?String(ronAmountValues[ronFocusedWinnerId]??''):'';
+ const display=raw?fmt(Number(raw)):'—';
+ const hint=focused?`${focused.name}への移動点数`:'和了者を選択すると点数を入力できます';
+ div.innerHTML=`<div class="keypad-readout"><strong id="ron-readout">${display}</strong><span class="readout-hint" id="ron-readout-hint">${esc(hint)}</span></div>`;
+ $('ron-keypad').innerHTML=keypadMarkup('ron');
+ $('modal-backdrop').querySelector('.modal').classList.add('keypad-modal');
  const stickField=$('ron-stick-field'),recipient=$('ron-stick-recipient');
  if(stickField&&recipient){
   const show=!isMLeagueRon()&&ids.length>1&&game.pool>0;
@@ -302,7 +307,7 @@ function updateRonAmounts(){
 }
 function selectRonAmount(id){
  ronFocusedWinnerId=id;
- document.querySelectorAll('#ron-winners .choice').forEach(b=>b.classList.toggle('selected',selectedRonWinners().includes(b.dataset.id)));
+ renderRonChoices();
  const raw=String(ronAmountValues[id]??'');
  const readout=$('ron-readout'),hint=$('ron-readout-hint');
  if(readout)readout.textContent=raw?fmt(Number(raw)):'—';
@@ -317,7 +322,7 @@ function keypadMarkup(mode){
 }
 function keypadPress(value){
  if($('modal-body').querySelector('#ron-keypad .keypad')){
-  if(!ronFocusedWinnerId)return;
+  if(!ronFocusedWinnerId){toast('先に和了者を選択してください');return}
   const old=String(ronAmountValues[ronFocusedWinnerId]??'');const next=(old==='0'?'':old)+value;
   ronAmountValues[ronFocusedWinnerId]=next;const readout=$('ron-readout');if(readout)readout.textContent=next?fmt(Number(next)):'—';updateRonPreview();return;
  }
@@ -339,8 +344,9 @@ function keypadClear(){
  if($('modal-body').querySelector('#tsumo-keypad .keypad')){tsumoInputValue='';tsumoMode='';updateTsumoReadout();updateTsumoPreview()}
 }
 function confirmRon(){
- const discarder=$('ron-discarder').value,winners=selectedRonWinners();
+ const discarder=ronDiscarderId,winners=selectedRonWinners();
  if(!winners.length){alert('和了者を選択してください。');return}
+ if(!discarder){alert('放銃者を選択してください。');return}
  if(isMLeagueRon()&&winners.length!==1){alert('Mリーグルールでは和了者を1人選択してください。');return}
  if(winners.includes(discarder)){alert('放銃者と和了者は別のプレイヤーを選択してください。');return}
  const amounts={};let sum=0;for(const id of winners){const val=Number(ronAmountValues[id]);if(!Number.isFinite(val)||val<=0||val%100!==0){alert('点数は100点単位の正の数で入力してください。');return}amounts[id]=val;sum+=val}
